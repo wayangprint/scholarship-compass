@@ -1,0 +1,291 @@
+:root {
+  --bg: #0f172a;
+  --card: #ffffff;
+  --ink: #0f172a;
+  --muted: #475569;
+  --line: #e2e8f0;
+  --accent: #2563eb;
+  --accent-dark: #1d4ed8;
+  --ondevice: #047857;
+  --ondevice-bg: #d1fae5;
+  --cloud: #7c3aed;
+  --cloud-bg: #ede9fe;
+  --local: #92400e;
+  --local-bg: #fef3c7;
+  --radius: 14px;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  background: #f1f5f9;
+  color: var(--ink);
+  line-height: 1.55;
+}
+
+.site-header {
+  background: linear-gradient(135deg, #1e3a8a, #2563eb 55%, #7c3aed);
+  color: #fff;
+  padding: 2.25rem 0 1.75rem;
+}
+
+.site-header h1 {
+  margin: 0 0 0.4rem;
+  font-size: 2rem;
+}
+
+.tagline {
+  margin: 0;
+  max-width: 44rem;
+  opacity: 0.92;
+}
+
+.wrap {
+  max-width: 880px;
+  margin: 0 auto;
+  padding: 0 1rem;
+}
+
+main.wrap {
+  padding-top: 1.25rem;
+  padding-bottom: 2rem;
+}
+
+.card {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 1.25rem 1.4rem;
+  margin-bottom: 1.1rem;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.06);
+}
+
+.card h2 {
+  margin: 0 0 0.5rem;
+  font-size: 1.25rem;
+}
+
+.hint {
+  color: var(--muted);
+  font-size: 0.9rem;
+  margin: 0.25rem 0 0.75rem;
+}
+
+.note {
+  font-size: 0.9rem;
+  color: var(--muted);
+}
+
+.status-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 0.75rem;
+  margin: 0 0 0.75rem;
+}
+
+.status-grid div {
+  background: #f8fafc;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 0.6rem 0.75rem;
+}
+
+.status-grid dt {
+  font-size: 0.78rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+
+.status-grid dd {
+  margin: 0.15rem 0 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.grid-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.75rem;
+}
+
+label {
+  display: block;
+  font-size: 0.92rem;
+  font-weight: 600;
+  margin-bottom: 0.6rem;
+}
+
+label input,
+label select {
+  display: block;
+  width: 100%;
+  margin-top: 0.25rem;
+  padding: 0.55rem 0.65rem;
+  font: inherit;
+  font-weight: 400;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  background: #fff;
+}
+
+.inline-label {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 0;
+}
+
+.inline-label select {
+  width: auto;
+  min-width: 12rem;
+}
+
+button {
+  font: inherit;
+  font-weight: 600;
+  padding: 0.6rem 1.1rem;
+  border: none;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #fff;
+  cursor: pointer;
+}
+
+button:hover:not(:disabled) {
+  background: var(--accent-dark);
+}
+
+button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+  margin-top: 0.5rem;
+}
+
+.saved {
+  color: var(--ondevice);
+  font-weight: 600;
+}
+
+.results {
+  margin-top: 0.75rem;
+  display: grid;
+  gap: 0.75rem;
+}
+
+.result-card {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 0.85rem 1rem;
+  background: #fff;
+}
+
+.result-card h3 {
+  margin: 0 0 0.2rem;
+  font-size: 1.05rem;
+}
+
+.result-card p {
+  margin: 0.3rem 0;
+}
+
+.result-card .meta {
+  color: var(--muted);
+  font-size: 0.88rem;
+}
+
+.result-card button {
+  margin-top: 0.55rem;
+}
+
+.result-card a {
+  display: inline-block;
+  margin-top: 0.35rem;
+}
+
+.badge {
+  display: inline-block;
+  font-size: 0.78rem;
+  font-weight: 700;
+  padding: 0.15rem 0.6rem;
+  border-radius: 999px;
+  margin-bottom: 0.4rem;
+}
+
+.badge-on-device {
+  background: var(--ondevice-bg);
+  color: var(--ondevice);
+}
+
+.badge-cloud {
+  background: var(--cloud-bg);
+  color: var(--cloud);
+}
+
+.badge-local {
+  background: var(--local-bg);
+  color: var(--local);
+}
+
+.badge-fallback {
+  background: #fee2e2;
+  color: #991b1b;
+}
+
+.answer {
+  white-space: pre-wrap;
+}
+
+.answer h4 {
+  margin: 0.7rem 0 0.2rem;
+}
+
+.answer ul,
+.answer ol {
+  margin: 0.2rem 0 0.5rem;
+  padding-left: 1.25rem;
+}
+
+.timeline li,
+.checklist li {
+  margin-bottom: 0.25rem;
+}
+
+.error {
+  color: #991b1b;
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  border-radius: 10px;
+  padding: 0.75rem 1rem;
+}
+
+a {
+  color: var(--accent);
+}
+
+.footer {
+  color: var(--muted);
+  font-size: 0.85rem;
+  padding: 0.5rem 0 1rem;
+}
+
+@media (max-width: 640px) {
+  .grid-2 {
+    grid-template-columns: 1fr;
+  }
+
+  .site-header h1 {
+    font-size: 1.6rem;
+  }
+}

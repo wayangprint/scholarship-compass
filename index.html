@@ -1,0 +1,239 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      name="description"
+      content="Scholarship Compass — a hybrid-AI copilot that matches Indonesian students with real, fully-funded scholarships abroad. On-device Gemini Nano for instant matching, cloud Gemini for deep application plans. Built with Firebase AI Logic."
+    />
+    <title>Scholarship Compass — Hybrid-AI Scholarship Copilot</title>
+  </head>
+  <body>
+    <header class="site-header">
+      <div class="wrap">
+        <h1>🧭 Scholarship Compass</h1>
+        <p class="tagline">
+          A hybrid-AI copilot for Indonesian students dreaming of studying
+          abroad. Instant matches on your device, deep plans from the cloud —
+          all through Firebase AI Logic.
+        </p>
+      </div>
+    </header>
+
+    <main class="wrap">
+      <!-- Model / hybrid status -->
+      <section class="card" id="status-panel" aria-label="Model status">
+        <h2>Hybrid engine status</h2>
+        <dl class="status-grid">
+          <div>
+            <dt>Firebase</dt>
+            <dd id="status-firebase">Checking…</dd>
+          </div>
+          <div>
+            <dt>On-device model (Gemini Nano)</dt>
+            <dd id="status-ondevice">Checking…</dd>
+          </div>
+          <div>
+            <dt>Model download</dt>
+            <dd id="status-download">Not started</dd>
+          </div>
+          <div>
+            <dt>Active backend</dt>
+            <dd id="status-backend">—</dd>
+          </div>
+        </dl>
+        <div class="row">
+          <button id="btn-init-model" type="button">
+            Initialize on-device model
+          </button>
+          <p class="hint">
+            Chrome desktop 139+ with the Prompt API flag enabled is required
+            for on-device inference. Without it, matching still works with a
+            transparent local ranking until Firebase is configured.
+          </p>
+        </div>
+        <p class="note" id="status-note"></p>
+      </section>
+
+      <!-- Profile -->
+      <section class="card" aria-label="Your profile">
+        <h2>1 · Your profile</h2>
+        <p class="hint">
+          Saved only in your browser (localStorage). Nothing is uploaded.
+        </p>
+        <form id="profile-form">
+          <div class="grid-2">
+            <label>
+              Degree level
+              <select id="pf-level" required>
+                <option value="bachelor">Bachelor (S1)</option>
+                <option value="master" selected>Master (S2)</option>
+                <option value="phd">PhD (S3)</option>
+              </select>
+            </label>
+            <label>
+              Field of study
+              <input
+                id="pf-field"
+                type="text"
+                value="Computer Science"
+                placeholder="e.g. Computer Science"
+                required
+              />
+            </label>
+            <label>
+              GPA band (4.00 scale)
+              <select id="pf-gpa">
+                <option value="3.5+">3.50 – 4.00</option>
+                <option value="3.0-3.49" selected>3.00 – 3.49</option>
+                <option value="2.75-2.99">2.75 – 2.99</option>
+                <option value="below-2.75">Below 2.75</option>
+              </select>
+            </label>
+            <label>
+              English test
+              <select id="pf-test">
+                <option value="ielts" selected>IELTS</option>
+                <option value="toefl">TOEFL iBT</option>
+                <option value="toefl-itp">TOEFL ITP</option>
+                <option value="none">No test yet</option>
+              </select>
+            </label>
+            <label>
+              English score
+              <input
+                id="pf-score"
+                type="text"
+                value="7.0"
+                placeholder="e.g. 7.0, 95, 550 — or leave blank"
+              />
+            </label>
+            <label>
+              Budget
+              <select id="pf-budget">
+                <option value="fully-funded" selected>
+                  Fully funded only
+                </option>
+                <option value="partial-ok">Partial funding is OK</option>
+                <option value="self-funded">Can self-fund part of it</option>
+              </select>
+            </label>
+          </div>
+          <label>
+            Dream destinations (comma-separated, optional)
+            <input
+              id="pf-countries"
+              type="text"
+              value="United Kingdom, Japan, South Korea"
+              placeholder="e.g. United Kingdom, Japan, Germany"
+            />
+          </label>
+          <div class="row">
+            <button type="submit">Save profile</button>
+            <span class="saved" id="profile-saved" aria-live="polite"></span>
+          </div>
+        </form>
+      </section>
+
+      <!-- Match -->
+      <section class="card" aria-label="Find matches">
+        <h2>2 · Find your matches</h2>
+        <p class="hint">
+          Runs on-device with Gemini Nano when available
+          (<code>PREFER_ON_DEVICE</code>) — private, offline-capable, instant.
+          Falls back to cloud Gemini, or to a transparent local ranking when
+          no AI model is reachable.
+        </p>
+        <div class="row">
+          <button id="btn-match" type="button">✦ Find matches</button>
+          <span id="match-meta" aria-live="polite"></span>
+        </div>
+        <div id="match-results" class="results"></div>
+      </section>
+
+      <!-- Deep plan -->
+      <section class="card" aria-label="Deep plan">
+        <h2>3 · Build my plan</h2>
+        <p class="hint">
+          Pick a matched scholarship above, then build a deep plan in the
+          cloud (<code>ONLY_IN_CLOUD</code>): a month-by-month application
+          timeline, a document checklist, and a 3-point essay outline.
+        </p>
+        <div class="row">
+          <label class="inline-label">
+            Scholarship
+            <select id="plan-select">
+              <option value="">— run “Find matches” first —</option>
+            </select>
+          </label>
+          <button id="btn-plan" type="button" disabled>
+            ☁️ Build my plan
+          </button>
+        </div>
+        <div id="plan-results" class="results"></div>
+      </section>
+
+      <!-- Ask -->
+      <section class="card" aria-label="Ask a question">
+        <h2>4 · Ask Compass</h2>
+        <p class="hint">
+          Short factual questions are answered on-device; longer or complex
+          questions go to the cloud. Every answer shows where it was computed.
+        </p>
+        <form id="ask-form">
+          <label>
+            Your question
+            <input
+              id="ask-input"
+              type="text"
+              placeholder="e.g. Which scholarships cover full tuition for a master's in Japan?"
+              required
+            />
+          </label>
+          <div class="row">
+            <button type="submit">Ask</button>
+            <span class="hint">Try: “What is LPDP?” or “Compare Chevening and MEXT for a master's student.”</span>
+          </div>
+        </form>
+        <div id="ask-results" class="results"></div>
+      </section>
+
+      <!-- Dataset -->
+      <section class="card" aria-label="Scholarship dataset">
+        <h2>Scholarship directory</h2>
+        <p class="hint">
+          14 real government-funded scholarships. Funding and level are public
+          facts; application windows are typical annual patterns — always
+          verify dates on the official site before applying.
+        </p>
+        <div class="row">
+          <label class="inline-label">
+            Filter by level
+            <select id="dir-filter">
+              <option value="all">All levels</option>
+              <option value="bachelor">Bachelor</option>
+              <option value="master">Master</option>
+              <option value="phd">PhD</option>
+            </select>
+          </label>
+        </div>
+        <div id="directory" class="results"></div>
+      </section>
+
+      <footer class="footer">
+        <p>
+          Scholarship Compass · Built for
+          <strong>#BuildHybridAI 2026</strong> (Google / Firebase × Devpost).
+          All AI inference runs through Firebase AI Logic — on-device Gemini
+          Nano when available, cloud Gemini otherwise. Scholarship facts are
+          public information from official programme sites; this app is not
+          affiliated with any scholarship provider. Always confirm deadlines
+          and eligibility on the official website.
+        </p>
+      </footer>
+    </main>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
