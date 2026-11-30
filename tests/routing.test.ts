@@ -5,6 +5,7 @@ import {
   buildMatchPrompt,
   buildPlanPrompt,
   datasetSummary,
+  localAnswer,
   localMatch,
   parseMatchJson,
   parsePlanJson,
@@ -198,6 +199,50 @@ describe("localMatch — deterministic fallback", () => {
 
   it("is deterministic — same profile, same order", () => {
     expect(localMatch(japanMaster)).toEqual(localMatch(japanMaster));
+  });
+});
+
+describe("localAnswer — deterministic directory fallback for Ask", () => {
+  it("compares two named scholarships from directory facts only", () => {
+    const ans = localAnswer(
+      "Compare Chevening and MEXT for a master's student in computer science, including eligibility, funding coverage, and application timelines in detail.",
+      DEFAULT_PROFILE,
+    );
+    expect(ans).not.toBeNull();
+    expect(ans?.ids).toEqual(["chevening", "mext"]);
+    expect(ans?.text).toContain("Chevening Scholarship");
+    expect(ans?.text).toContain("Japanese Government (MEXT) Scholarship");
+    expect(ans?.text).toContain("Both are fully funded.");
+    expect(ans?.text).toContain("requires work experience");
+    expect(ans?.text).toContain("not AI-generated");
+    expect(ans?.text).not.toMatch(/\b2027-\d\d\b/);
+  });
+
+  it("fact-sheets a single named scholarship", () => {
+    const ans = localAnswer("What is LPDP?", DEFAULT_PROFILE);
+    expect(ans?.ids).toEqual(["lpdp"]);
+    expect(ans?.text).toContain("LPDP Scholarship");
+    expect(ans?.text).toContain("https://lpdp.kemenkeu.go.id");
+  });
+
+  it("suggests profile matches for an unnamed scholarship question", () => {
+    const ans = localAnswer(
+      "Which fully funded scholarships fit me?",
+      { ...DEFAULT_PROFILE, level: "master", countries: "Japan" },
+    );
+    expect(ans).not.toBeNull();
+    expect(ans?.ids[0]).toBe("mext");
+    expect(ans?.text).toContain("closest directory matches");
+  });
+
+  it("returns null for questions with no scholarship topic", () => {
+    expect(localAnswer("What is the capital of Brazil?", DEFAULT_PROFILE)).toBeNull();
+    expect(localAnswer("Tell me a joke", DEFAULT_PROFILE)).toBeNull();
+  });
+
+  it("is deterministic", () => {
+    const q = "Compare Chevening and MEXT for a master's student";
+    expect(localAnswer(q, DEFAULT_PROFILE)).toEqual(localAnswer(q, DEFAULT_PROFILE));
   });
 });
 

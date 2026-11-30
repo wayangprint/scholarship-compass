@@ -231,3 +231,133 @@ export function localMatch(profile: Profile, topN = 5): MatchResult {
     })),
   };
 }
+
+export interface LocalAnswer {
+  text: string;
+  ids: string[];
+}
+
+const GENERIC_NAME_WORDS = new Set([
+  "scholarship",
+  "scholarships",
+  "government",
+  "award",
+  "awards",
+  "program",
+  "programme",
+  "international",
+  "national",
+  "global",
+  "ministry",
+  "education",
+]);
+
+/** Scholarships named in the question, by id or by a distinctive name word. */
+function mentionedScholarships(question: string): Scholarship[] {
+  const q = ` ${question.toLowerCase()} `;
+  return SCHOLARSHIPS.filter((s) => {
+    if (q.includes(s.id)) return true;
+    const words = s.name
+      .toLowerCase()
+      .replace(/[^a-z0-9 ]/g, " ")
+      .split(/\s+/)
+      .filter((w) => w.length >= 4 && !GENERIC_NAME_WORDS.has(w));
+    return words.some((w) => q.includes(w));
+  });
+}
+
+function factSheet(s: Scholarship): string {
+  const lines = [
+    `${s.name} — ${s.country}`,
+    `Levels: ${s.levels.join(", ")} · ${s.funding}`,
+    `Covers: ${s.coverage}`,
+    `Typical window: ${s.window}.`,
+  ];
+  if (s.minGpa) lines.push(`Minimum GPA: ${s.minGpa} (4.00 scale).`);
+  if (s.workExperience) lines.push(`Requires professional work experience.`);
+  lines.push(`Official site: ${s.url}`);
+  if (s.blurb) lines.push(s.blurb);
+  return lines.join("\n");
+}
+
+/** Differences between two scholarships, computed from directory fields only. */
+function compareLines(a: Scholarship, b: Scholarship): string[] {
+  const out: string[] = [];
+  if (a.funding === b.funding) {
+    out.push(`Both are ${a.funding.toLowerCase()}.`);
+  } else {
+    out.push(`${a.name} is ${a.funding.toLowerCase()}; ${b.name} is ${b.funding.toLowerCase()}.`);
+  }
+  const la = a.levels.join(", ");
+  const lb = b.levels.join(", ");
+  if (la !== lb) {
+    out.push(
+      `${a.name} covers ${la}${a.levels.length === 1 ? " only" : ""}; ` +
+        `${b.name} covers ${lb}${b.levels.length === 1 ? " only" : ""}.`,
+    );
+  } else {
+    out.push(`Both cover ${la}.`);
+  }
+  if (a.workExperience && !b.workExperience) {
+    out.push(`${a.name} requires work experience; ${b.name} does not list it as a requirement.`);
+  } else if (b.workExperience && !a.workExperience) {
+    out.push(`${b.name} requires work experience; ${a.name} does not list it as a requirement.`);
+  }
+  if (a.window !== b.window) {
+    out.push(`Typical windows differ: ${a.name} ${a.window}; ${b.name} ${b.window}.`);
+  }
+  if (a.country !== b.country) {
+    out.push(`${a.name} is for ${a.country}; ${b.name} is for ${b.country}.`);
+  }
+  return out;
+}
+
+const TOPIC_WORDS =
+  /\b(scholarship|scholarships|study|master|masters|phd|bachelor|abroad|funding|tuition|university|universities|college|degree|apply|application|deadline|gpa|ielts|toefl|stipend)\b/i;
+
+/**
+ * Deterministic directory answer for Ask, used ONLY when the cloud
+ * model fails (overload / deadline / offline). It is labelled as a
+ * directory fact sheet in the UI, never presented as AI output.
+ * Returns null for questions with no scholarship topic at all, so the
+ * UI can still show the real error instead of an unrelated fact sheet.
+ */
+export function localAnswer(question: string, profile: Profile): LocalAnswer | null {
+  const header =
+    "Cloud Gemini is busy right now, so here is an answer from the Scholarship Compass directory (not AI-generated). " +
+    "Verify exact deadlines and eligibility on the official sites — windows below are typical annual windows, not this cycle's dates.";
+  const mentioned = mentionedScholarships(question);
+  if (mentioned.length >= 2) {
+    const [a, b] = mentioned.slice(0, 2);
+    const parts = [
+      header,
+      "",
+      factSheet(a),
+      "",
+      factSheet(b),
+      "",
+      "Key differences:",
+      ...compareLines(a, b).map((l) => `- ${l}`),
+    ];
+    return { text: parts.join("\n"), ids: [a.id, b.id] };
+  }
+  if (mentioned.length === 1) {
+    const [s] = mentioned;
+    return {
+      text: [header, "", factSheet(s), "", "See the scholarship directory below for similar awards."].join("\n"),
+      ids: [s.id],
+    };
+  }
+  if (!TOPIC_WORDS.test(question)) return null;
+  const top = localMatch(profile, 3)
+    .matches.map((m) => SCHOLARSHIPS.find((s) => s.id === m.id))
+    .filter((s): s is Scholarship => s !== undefined);
+  const parts = [
+    header,
+    "",
+    "Your question did not name a scholarship in the directory. Based on your saved profile, the closest directory matches are:",
+    "",
+  ];
+  for (const s of top) parts.push(factSheet(s), "");
+  return { text: parts.join("\n").trimEnd(), ids: top.map((s) => s.id) };
+}

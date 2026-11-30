@@ -37,6 +37,56 @@ export interface GenerateResult {
 
 export const CLOUD_MODEL = "gemini-3.8-flash"; // 24 Nov 2026: gemini-2.5-flash retired for new users (Firebase 404) — vendor error directs to gemini-3.8-flash
 
+/**
+ * Fallback cloud model, tried once (with its own short retry) when the
+ * primary is overloaded or gone. gemini-3.5-flash is a Gemini Developer
+ * API model served by the same backend; if its name ever 404s the call
+ * fails fast and the UI falls back to the local directory answer.
+ */
+export const CLOUD_FALLBACK_MODEL = "gemini-3.5-flash";
+
+/**
+ * Cap on generated tokens for cloud calls. The first live cloud answer
+ * (24 Nov 2026) took 134 s uncapped; a bounded answer is faster and
+ * puts less load on an already-busy model. 1024 tokens still fits a
+ * detailed comparison (~700 words) and the plan JSON (~400 tokens).
+ * NOTE: temperature/topP/topK are NOT set — Gemini 3.x ignores or
+ * rejects them (400 on presence/frequency penalties).
+ */
+export const CLOUD_MAX_OUTPUT_TOKENS = 1024;
+
+/** Delays between retries of a transient cloud error (ms). */
+const RETRY_DELAYS_MS = [3000, 8000];
+/** Whole cloud attempt chain (primary + fallback) gives up after this. */
+const CLOUD_ATTEMPT_BUDGET_MS = 150_000;
+
+const sleep = (ms: number): Promise<void> =>
+  new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
+ * True for errors worth retrying: rate limits, server overload and
+ * server-side deadline expiry. The SDK surfaces these as
+ * "AI: Error fetching from ...: [500 ] This model is currently
+ * experiencing high demand ..." / "[503 ] Deadline expired ...".
+ * A 404 (retired model name) is NOT transient — it goes straight to
+ * the fallback model instead (see generateInCloud).
+ */
+export function isTransientError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err);
+  if (/\b(429|500|502|503|504)\b/i.test(msg)) return true;
+  if (/deadline expired|high demand|overloaded|temporarily|try again later/i.test(msg))
+    return true;
+  const status =
+    (err as { status?: unknown })?.status ??
+    (err as { customErrorData?: { status?: unknown } })?.customErrorData?.status;
+  return typeof status === "number" && [429, 500, 502, 503, 504].includes(status);
+}
+
+function isNotFoundError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err);
+  return /\b404\b|not found/i.test(msg);
+}
+
 let app: FirebaseApp | null = null;
 let ai: ReturnType<typeof getAI> | null = null;
 let onDeviceModel: GenerativeModel | null = null;
@@ -109,37 +159,46 @@ function initAppCheck(firebaseApp: FirebaseApp): void {
   }
 }
 
+/** Build a hybrid model for one cloud model name. */
+function cloudModelFor(
+  modelName: string,
+  mode: InferenceMode,
+): GenerativeModel | null {
+  const client = getFirebaseAI();
+  if (!client) return null;
+  return getGenerativeModel(client, {
+    mode,
+    inCloudParams: {
+      model: modelName,
+      generationConfig: { maxOutputTokens: CLOUD_MAX_OUTPUT_TOKENS },
+    },
+  });
+}
+
 export function getOnDeviceModel(): GenerativeModel | null {
   const client = getFirebaseAI();
   if (!client) return null;
   if (!onDeviceModel) {
     onDeviceModel = getGenerativeModel(client, {
       mode: InferenceMode.PREFER_ON_DEVICE,
-      inCloudParams: { model: CLOUD_MODEL },
+      inCloudParams: {
+        model: CLOUD_MODEL,
+        generationConfig: { maxOutputTokens: CLOUD_MAX_OUTPUT_TOKENS },
+      },
     });
   }
   return onDeviceModel;
 }
 
 export function getCloudModel(): GenerativeModel | null {
-  const client = getFirebaseAI();
-  if (!client) return null;
   if (!cloudModel) {
-    cloudModel = getGenerativeModel(client, {
-      mode: InferenceMode.ONLY_IN_CLOUD,
-      inCloudParams: { model: CLOUD_MODEL },
-    });
+    cloudModel = cloudModelFor(CLOUD_MODEL, InferenceMode.ONLY_IN_CLOUD);
   }
   return cloudModel;
 }
 
 export function getCloudPreferModel(): GenerativeModel | null {
-  const client = getFirebaseAI();
-  if (!client) return null;
-  return getGenerativeModel(client, {
-    mode: InferenceMode.PREFER_IN_CLOUD,
-    inCloudParams: { model: CLOUD_MODEL },
-  });
+  return cloudModelFor(CLOUD_MODEL, InferenceMode.PREFER_IN_CLOUD);
 }
 
 /**
@@ -184,6 +243,61 @@ async function run(
   };
 }
 
+/**
+ * One generateContent call with retries for transient errors only.
+ * Stops retrying once the attempt budget is spent, so a slow 503
+ * ("Deadline expired") cannot spin for minutes on one click.
+ */
+async function runWithRetry(
+  model: GenerativeModel,
+  prompt: string,
+  fallback: InferenceSourceLabel,
+  startedAt = Date.now(),
+): Promise<GenerateResult> {
+  let lastErr: unknown = new Error("Cloud request failed.");
+  for (let attempt = 0; attempt <= RETRY_DELAYS_MS.length; attempt++) {
+    try {
+      return await run(model, prompt, fallback);
+    } catch (err) {
+      lastErr = err;
+      if (!isTransientError(err)) throw err;
+      const delay = RETRY_DELAYS_MS[attempt];
+      if (delay === undefined || Date.now() - startedAt + delay > CLOUD_ATTEMPT_BUDGET_MS) {
+        throw err;
+      }
+      await sleep(delay);
+    }
+  }
+  throw lastErr;
+}
+
+/**
+ * Cloud call with a fallback chain: primary model (retried) → fallback
+ * model (retried once) → throw. The fallback runs only when the primary
+ * failed transiently (overload / deadline) or 404'd (retired name);
+ * a 400 or safety rejection throws immediately. Callers turn the final
+ * throw into the labelled local-directory answer.
+ */
+async function generateInCloud(
+  prompt: string,
+  mode: InferenceMode,
+  fallback: InferenceSourceLabel,
+): Promise<GenerateResult> {
+  const startedAt = Date.now();
+  const primary =
+    mode === InferenceMode.ONLY_IN_CLOUD ? getCloudModel() : getCloudPreferModel();
+  if (!primary) throw new Error("Firebase is not configured.");
+  try {
+    return await runWithRetry(primary, prompt, fallback, startedAt);
+  } catch (err) {
+    if (!isTransientError(err) && !isNotFoundError(err)) throw err;
+    if (Date.now() - startedAt > CLOUD_ATTEMPT_BUDGET_MS) throw err;
+    const fallbackModel = cloudModelFor(CLOUD_FALLBACK_MODEL, mode);
+    if (!fallbackModel) throw err;
+    return await runWithRetry(fallbackModel, prompt, fallback, startedAt);
+  }
+}
+
 /** Match: prefer on-device (Gemini Nano), fall back to cloud. */
 export async function generateMatch(prompt: string): Promise<GenerateResult> {
   const model = getOnDeviceModel();
@@ -191,11 +305,10 @@ export async function generateMatch(prompt: string): Promise<GenerateResult> {
   return run(model, prompt, "on-device");
 }
 
-/** Deep plan: cloud only. */
+/** Deep plan: cloud only (primary → fallback model → throw). */
 export async function generatePlan(prompt: string): Promise<GenerateResult> {
-  const model = getCloudModel();
-  if (!model) throw new Error("Firebase is not configured.");
-  return run(model, prompt, "in-cloud");
+  if (!isConfigured()) throw new Error("Firebase is not configured.");
+  return generateInCloud(prompt, InferenceMode.ONLY_IN_CLOUD, "in-cloud");
 }
 
 /** Ask: short/factual → prefer on-device; complex → prefer cloud. */
@@ -203,10 +316,13 @@ export async function generateAnswer(
   prompt: string,
   route: "on-device" | "cloud",
 ): Promise<GenerateResult> {
-  const model =
-    route === "cloud" ? getCloudPreferModel() : getOnDeviceModel();
+  if (route === "cloud") {
+    if (!isConfigured()) throw new Error("Firebase is not configured.");
+    return generateInCloud(prompt, InferenceMode.PREFER_IN_CLOUD, "in-cloud");
+  }
+  const model = getOnDeviceModel();
   if (!model) throw new Error("Firebase is not configured.");
-  return run(model, prompt, route === "cloud" ? "in-cloud" : "on-device");
+  return run(model, prompt, "on-device");
 }
 
 export type OnDeviceAvailability =

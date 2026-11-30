@@ -9,6 +9,7 @@ import {
   buildAskPrompt,
   buildMatchPrompt,
   buildPlanPrompt,
+  localAnswer,
   localMatch,
   parseMatchJson,
   parsePlanJson,
@@ -396,10 +397,13 @@ $("btn-plan").addEventListener("click", async () => {
       );
     }
   } catch (err) {
-    errorCard(
-      $("plan-results"),
-      `Cloud plan failed: ${err instanceof Error ? err.message : String(err)}. ` +
-        "Check the Firebase config and App Check settings, then try again.",
+    // Cloud failed (overload / deadline / offline): show the generic
+    // template instead of a bare error, labelled as not AI-generated.
+    renderPlan(
+      GENERIC_PLAN,
+      "local",
+      undefined,
+      "The cloud model is busy right now, so this generic template is shown instead — try again later for an AI plan tailored to this scholarship.",
     );
   } finally {
     btn.disabled = false;
@@ -437,13 +441,27 @@ $("ask-form").addEventListener("submit", async (e) => {
     $("status-backend").textContent =
       res.source === "on-device" ? "On-device (Gemini Nano)" : "Cloud (Gemini)";
   } catch (err) {
-    body.textContent = "";
-    const errP = el(
-      "p",
-      `Could not get an answer: ${err instanceof Error ? err.message : String(err)}`,
-      "error",
-    );
-    card.appendChild(errP);
+    // Cloud failed (overload / deadline / offline): answer from the
+    // local directory instead of a bare error, honestly labelled.
+    const fallback = localAnswer(question, profile);
+    if (fallback) {
+      body.textContent = fallback.text;
+      const b = el(
+        "span",
+        "Local answer · cloud busy — from the directory, not AI",
+        "badge badge-local",
+      );
+      card.insertBefore(b, body);
+      $("status-backend").textContent = "Local directory (cloud busy)";
+    } else {
+      body.textContent = "";
+      const errP = el(
+        "p",
+        `Could not get an answer: ${err instanceof Error ? err.message : String(err)}`,
+        "error",
+      );
+      card.appendChild(errP);
+    }
   }
 });
 
