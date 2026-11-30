@@ -385,7 +385,20 @@ $("btn-plan").addEventListener("click", async () => {
       return;
     }
     const res = await generatePlan(buildPlanPrompt(profile, s));
-    const parsed = parsePlanJson(res.text);
+    let parsed = parsePlanJson(res.text);
+    if (!parsed) {
+      // The cloud answered but the output was unusable — try once more
+      // before falling back to the generic template. The first call
+      // succeeded, so the model is responsive right now; a retry is
+      // cheap and often yields valid JSON. A throw here still lands in
+      // the outer catch (generic template + "cloud busy" note).
+      const retry = await generatePlan(buildPlanPrompt(profile, s));
+      parsed = parsePlanJson(retry.text);
+      if (parsed) {
+        renderPlan(parsed, "in-cloud", retry.ms);
+        return;
+      }
+    }
     if (parsed) {
       renderPlan(parsed, "in-cloud", res.ms);
     } else {
